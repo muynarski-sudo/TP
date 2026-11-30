@@ -104,6 +104,7 @@ $$('#sheet .seg').forEach(g => g.onclick = async e => {
 });
 $('#rSpeed').oninput = e => { S.speed = +e.target.value; applySettings(); };
 $('#btnSettings').onclick = () => $('#sheet').hidden = false;
+$('#dbg').textContent = 'Nada registrado ainda.';
 $('#pSettings').onclick = () => { $('#sheet').hidden = false; };
 $('#sheetClose').onclick = () => $('#sheet').hidden = true;
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; };
@@ -220,6 +221,10 @@ function requestFs(){ try { const d = document.documentElement; if (!document.fu
 function exitFs(){ try { if (document.fullscreenElement) document.exitFullscreen(); } catch {} }
 
 /* ---------- câmera e gravação ---------- */
+const LOG = [];
+function dlog(m){ LOG.push(new Date().toLocaleTimeString('pt-BR') + ' ' + m); if (LOG.length > 40) LOG.shift(); const d = $('#dbg'); if (d) d.textContent = LOG.join('\n'); }
+addEventListener('error', e => dlog('ERRO JS: ' + e.message));
+
 let stopAfter = false, recId = 0, stream = null, mr = null, chunks = [], recording = false, recT0 = 0, recI = 0, recBlob = null, recExt = 'webm';
 async function startCam(){
   stopCam();
@@ -240,16 +245,20 @@ function pickMime(){
   return c.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
 }
 function startRec(){
-  if (!stream) return toast('Ative a câmera primeiro.');
-  if (!window.MediaRecorder) return toast('Este navegador não grava vídeo.', 4000);
-  const mime = pickMime(); chunks = [];
-  try { mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6e6 } : undefined); } catch { return toast('Falha ao iniciar a gravação.'); }
-  recExt = (mr.mimeType || mime).includes('mp4') ? 'mp4' : 'webm';
-  mr.onerror = ev => toast('Erro na gravação: ' + ((ev.error && ev.error.name) || 'desconhecido'), 5000);
-  mr.ondataavailable = e => e.data && e.data.size && chunks.push(e.data);
-  mr.start(1000); recording = true; recT0 = Date.now();
+  if (!stream) { dlog('sem stream de câmera'); return toast('Ative a câmera primeiro.'); }
+  if (!window.MediaRecorder) { dlog('MediaRecorder ausente'); return toast('Este navegador não grava vídeo.', 4000); }
+  chunks = []; mr = null;
+  const tries = [undefined, { mimeType: 'video/mp4' }, { mimeType: 'video/webm' }];
+  for (const o of tries) { try { mr = o ? new MediaRecorder(stream, o) : new MediaRecorder(stream); dlog('MediaRecorder ok ' + (o ? o.mimeType : 'padrão') + ' -> ' + mr.mimeType); break; } catch (e) { dlog('falhou ' + (o ? o.mimeType : 'padrão') + ': ' + e.name); } }
+  if (!mr) return toast('Seu navegador não conseguiu iniciar a gravação.', 4000);
+  recExt = (mr.mimeType || '').includes('webm') ? 'webm' : 'mp4';
+  mr.onerror = ev => { dlog('onerror ' + ((ev.error && ev.error.name) || '?')); toast('Erro na gravação: ' + ((ev.error && ev.error.name) || 'desconhecido'), 5000); };
+  mr.ondataavailable = e => { dlog('dados ' + (e.data ? e.data.size : 0) + ' bytes'); if (e.data && e.data.size) chunks.push(e.data); };
+  try { mr.start(1000); } catch (e) { dlog('start falhou: ' + e.name); return toast('Falha ao iniciar a gravação.'); }
+  recording = true; recT0 = Date.now(); dlog('gravando…');
   $('#pRec').classList.add('on'); $('#recTimer').hidden = false;
-  recI = setInterval(() => { const s = Math.floor((Date.now() - recT0) / 1000); $('#recTimer').textContent = '● ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 500);
+  recI = setInterval(() => { const s = Math.floor((Date.now() - recT0) / 1000); const mb = chunks.reduce((n, c) => n + c.size, 0) / 1048576;
+    $('#recTimer').textContent = '● ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + ' · ' + mb.toFixed(1).replace('.', ',') + ' MB'; }, 500);
   restart(); play();
 }
 function stopRec(){
@@ -263,8 +272,9 @@ function stopRec(){
   $('#pRec').classList.remove('on'); $('#recTimer').hidden = true; pause();
 }
 function finishRec(){
+  dlog('finalizando: ' + chunks.length + ' partes');
   recBlob = new Blob(chunks, { type: (mr && mr.mimeType) || 'video/' + recExt });
-  if (!recBlob.size) { toast('A gravação saiu vazia. Tente de novo.', 4000); return; }
+  if (!recBlob.size) { dlog('vídeo vazio'); toast('A gravação saiu vazia. Veja Ajustes > Diagnóstico.', 5000); return; }
   recId = Date.now(); dbPut({ id: recId, blob: recBlob, ext: recExt, at: recId });
   openRec(recBlob);
   if (stopAfter) { stopCam(); stopAfter = false; }
