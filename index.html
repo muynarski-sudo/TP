@@ -23,6 +23,7 @@
     <button id="btnNew" class="btn lime">+ Novo</button>
   </header>
   <div id="list" class="list"></div>
+  <div id="recs" class="list recs" hidden></div>
   <p id="emptyMsg" class="empty" hidden>Nenhum roteiro ainda.<br>Toque em <b>+ Novo</b> para criar o primeiro.</p>
 </section>
 
@@ -128,10 +129,11 @@
   <div class="sheet-card">
     <div class="sheet-head"><h2>Gravação pronta</h2><button id="recClose" class="btn ghost">Fechar</button></div>
     <div class="sheet-body">
+      <p id="recMsg" class="recmsg"></p>
       <video id="recVideo" controls playsinline></video>
       <div class="row2">
-        <button id="recSave" class="btn lime big">Salvar vídeo</button>
-        <button id="recShare" class="btn ghost big">Compartilhar</button>
+        <button id="recSave" class="btn lime big">Salvar no celular</button>
+        <button id="recDownload" class="btn big">Baixar arquivo</button>
       </div>
     </div>
   </div>

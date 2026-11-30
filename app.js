@@ -172,7 +172,7 @@ function openPrompter(){
   if (S.camera) startCam();
   requestFs();
 }
-$('#pExit').onclick = () => { if (recording) stopRec(); restart(); stopCam(); exitFs(); show('editor'); };
+$('#pExit').onclick = () => { if (recording) { stopAfter = true; stopRec(); } else stopCam(); restart(); exitFs(); show('editor'); };
 $('#pPlay').onclick = e => { e.stopPropagation(); toggle(); };
 $('#pFaster').onclick = e => { e.stopPropagation(); setSpeed(10); };
 $('#pSlower').onclick = e => { e.stopPropagation(); setSpeed(-10); };
@@ -214,7 +214,7 @@ function requestFs(){ try { const d = document.documentElement; if (!document.fu
 function exitFs(){ try { if (document.fullscreenElement) document.exitFullscreen(); } catch {} }
 
 /* ---------- câmera e gravação ---------- */
-let stream = null, mr = null, chunks = [], recording = false, recT0 = 0, recI = 0, recBlob = null, recExt = 'webm';
+let stopAfter = false, recId = 0, stream = null, mr = null, chunks = [], recording = false, recT0 = 0, recI = 0, recBlob = null, recExt = 'webm';
 async function startCam(){
   stopCam();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Câmera indisponível. Abra o app por HTTPS.', 4000); S.camera = false; applySettings(); return; }
@@ -242,7 +242,10 @@ function startRec(){
   mr.ondataavailable = e => e.data && e.data.size && chunks.push(e.data);
   mr.onstop = () => {
     recBlob = new Blob(chunks, { type: mr.mimeType || 'video/' + recExt });
-    $('#recVideo').src = URL.createObjectURL(recBlob); $('#rec').hidden = false;
+    if (!recBlob.size) { toast('A gravação saiu vazia. Tente de novo.', 4000); return; }
+    recId = Date.now(); dbPut({ id: recId, blob: recBlob, ext: recExt, at: recId });
+    openRec(recBlob);
+    if (stopAfter) { stopCam(); stopAfter = false; }
   };
   mr.start(1000); recording = true; recT0 = Date.now();
   $('#pRec').classList.add('on'); $('#recTimer').hidden = false;
@@ -254,18 +257,59 @@ function stopRec(){
   try { mr.stop(); } catch {} $('#pRec').classList.remove('on'); $('#recTimer').hidden = true; pause();
 }
 $('#pRec').onclick = e => { e.stopPropagation(); recording ? stopRec() : startRec(); };
-const fname = () => 'teleprompter-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.' + recExt;
-$('#recSave').onclick = () => {
-  if (!recBlob) return; const a = document.createElement('a'); a.href = URL.createObjectURL(recBlob); a.download = fname();
-  document.body.appendChild(a); a.click(); a.remove(); toast('Vídeo salvo em Downloads/Arquivos.');
+const fname = () => 'teleprompter-' + new Date(recId || Date.now()).toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.' + recExt;
+function openRec(blob){
+  recBlob = blob; $('#recVideo').src = URL.createObjectURL(blob);
+  $('#recMsg').textContent = 'Gravação finalizada! Toque em "Salvar no celular" para guardar o vídeo.';
+  $('#rec').hidden = false; $('#sheet').hidden = true;
+}
+function download(){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(recBlob); a.download = fname();
+  document.body.appendChild(a); a.click(); a.remove(); toast('Download iniciado. Veja em Arquivos/Downloads.', 4000);
+}
+$('#recSave').onclick = async () => {
+  if (!recBlob) return; const f = new File([recBlob], fname(), { type: recBlob.type || 'video/' + recExt });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  download();
 };
-$('#recShare').onclick = async () => {
-  if (!recBlob) return; const f = new File([recBlob], fname(), { type: recBlob.type });
-  try { if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); else toast('Compartilhamento não suportado. Use Salvar.'); } catch {}
+$('#recDownload').onclick = () => recBlob && download();
+$('#recClose').onclick = () => {
+  if (!confirm('Fechar? O vídeo continua guardado em "Gravações" na tela inicial.')) return;
+  $('#rec').hidden = true; $('#recVideo').removeAttribute('src'); recBlob = null; renderRecs();
 };
-$('#recClose').onclick = () => { $('#rec').hidden = true; $('#recVideo').removeAttribute('src'); recBlob = null; };
+
+/* ---------- gravações guardadas (IndexedDB) ---------- */
+let _db;
+function db(){ return _db || (_db = new Promise((ok, no) => {
+  const r = indexedDB.open('tp-rec', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('v', { keyPath: 'id' });
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+}).catch(() => null)); }
+async function dbOp(mode, fn){ const d = await db(); if (!d) return null;
+  return new Promise(ok => { const t = d.transaction('v', mode), q = fn(t.objectStore('v')); t.oncomplete = () => ok(q && q.result); t.onerror = () => ok(null); }); }
+const dbPut = o => dbOp('readwrite', st => st.put(o));
+const dbAll = () => dbOp('readonly', st => st.getAll());
+const dbDel = id => dbOp('readwrite', st => st.delete(id));
+async function renderRecs(){
+  const box = $('#recs'), all = ((await dbAll()) || []).sort((a, b) => b.at - a.at);
+  box.hidden = !all.length; if (!all.length) return;
+  box.innerHTML = '<h2>Gravações</h2>';
+  all.forEach(r => {
+    const c = document.createElement('div'); c.className = 'card rcard';
+    c.innerHTML = '<h3></h3><small></small><div class="rb"><button class="btn lime">Abrir / Salvar</button><button class="btn ghost danger">Excluir</button></div>';
+    c.querySelector('h3').textContent = new Date(r.at).toLocaleString('pt-BR');
+    c.querySelector('small').textContent = (r.blob.size / 1048576).toFixed(1).replace('.', ',') + ' MB · ' + r.ext.toUpperCase();
+    const [o, d] = c.querySelectorAll('button');
+    o.onclick = () => { recId = r.id; recExt = r.ext; openRec(r.blob); $('#recMsg').textContent = 'Toque em "Salvar no celular" para guardar este vídeo.'; };
+    d.onclick = async () => { if (confirm('Excluir esta gravação?')) { await dbDel(r.id); renderRecs(); } };
+    box.appendChild(c);
+  });
+}
 
 /* ---------- init ---------- */
-renderList(); applySettings();
+renderList(); renderRecs(); applySettings();
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
