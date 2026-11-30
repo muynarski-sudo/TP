@@ -88,7 +88,7 @@ function applySettings(){
   $$('#sheet .seg').forEach(g => $$('button', g)); 
   $$('#sheet .seg').forEach(g => [...g.children].forEach(b => b.classList.toggle('on', b.dataset.v === S[g.dataset.k])));
   $('#rSpeed').value = S.speed; $('#oSpeed').textContent = FMT.speed(S.speed);
-  $('#pRec').hidden = !S.camera; $('#pSave').hidden = !S.camera;
+  
   saveSettings(); layout();
 }
 $$('#sheet input[type=range]').forEach(i => i.oninput = () => { S[i.dataset.k] = +i.value; applySettings(); });
@@ -236,7 +236,7 @@ async function startCam(){
     });
     const v = $('#cam'); v.srcObject = stream; v.style.transform = S.facing === 'user' ? 'scaleX(-1)' : ''; v.play().catch(() => {});
   } catch (err) {
-    toast('Sem permissão para a câmera/microfone.', 4000); S.camera = false; applySettings();
+    dlog('getUserMedia: ' + (err && err.name)); toast('Câmera/microfone bloqueados (' + (err && err.name) + '). Libere em Ajustes do iPhone > Safari > Câmera e Microfone.', 7000);
   }
 }
 function stopCam(){ if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } $('#cam').srcObject = null; }
@@ -273,7 +273,9 @@ function stopRec(){
 }
 function finishRec(){
   dlog('finalizando: ' + chunks.length + ' partes');
-  recBlob = new Blob(chunks, { type: (mr && mr.mimeType) || 'video/' + recExt });
+  const t = (mr && mr.mimeType) || (chunks[0] && chunks[0].type) || '';
+  if (t) recExt = t.includes('webm') ? 'webm' : 'mp4';
+  recBlob = new Blob(chunks, { type: t || 'video/' + recExt });
   if (!recBlob.size) { dlog('vídeo vazio'); toast('A gravação saiu vazia. Veja Ajustes > Diagnóstico.', 5000); return; }
   recId = Date.now(); dbPut({ id: recId, blob: recBlob, ext: recExt, at: recId });
   openRec(recBlob);
@@ -283,8 +285,11 @@ function finishRec(){
 $('#pSave').onclick = e => { e.stopPropagation();
   if (recording) return stopRec();
   if (recBlob) return openRec(recBlob);
-  toast('Nenhuma gravação para salvar. Toque em ● para gravar.', 3500); };
-$('#pRec').onclick = e => { e.stopPropagation(); recording ? stopRec() : startRec(); };
+  toast('Ainda não há gravação. Toque no botão vermelho ● para gravar.', 4000); };
+$('#pRec').onclick = async e => { e.stopPropagation();
+  if (recording) return stopRec();
+  if (!stream) { S.camera = true; applySettings(); await startCam(); if (!stream) return; }
+  startRec(); };
 const fname = () => 'teleprompter-' + new Date(recId || Date.now()).toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.' + recExt;
 function openRec(blob){
   recBlob = blob; $('#recVideo').src = URL.createObjectURL(blob);
