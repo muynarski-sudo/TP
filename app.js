@@ -139,8 +139,14 @@ function tick(t){
   if (!playing) return;
   const dt = Math.min(0.1, (t - last) / 1000); last = t;
   pos += S.speed * dt;
-  if (pos >= maxPos) { pos = maxPos; paint(); pause(); toast('Fim do roteiro'); if (recording) stopRec(); return; }
+  if (pos >= maxPos) { pos = maxPos; paint(); pause(); if (recording) endSoon(); else toast('Fim do roteiro'); return; }
   paint(); raf = requestAnimationFrame(tick);
+}
+let endT = 0;
+function endSoon(){
+  clearTimeout(endT); let n = 3; toast('Fim do roteiro. Finalizando gravação em 3…', 1100);
+  const t = () => { n--; if (!recording) return; if (n <= 0) return stopRec(); toast('Finalizando gravação em ' + n + '…', 1100); endT = setTimeout(t, 1000); };
+  endT = setTimeout(t, 1000);
 }
 function play(){
   if (playing || counting) return;
@@ -240,22 +246,29 @@ function startRec(){
   try { mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6e6 } : undefined); } catch { return toast('Falha ao iniciar a gravação.'); }
   recExt = (mr.mimeType || mime).includes('mp4') ? 'mp4' : 'webm';
   mr.ondataavailable = e => e.data && e.data.size && chunks.push(e.data);
-  mr.onstop = () => {
-    recBlob = new Blob(chunks, { type: mr.mimeType || 'video/' + recExt });
-    if (!recBlob.size) { toast('A gravação saiu vazia. Tente de novo.', 4000); return; }
-    recId = Date.now(); dbPut({ id: recId, blob: recBlob, ext: recExt, at: recId });
-    openRec(recBlob);
-    if (stopAfter) { stopCam(); stopAfter = false; }
-  };
   mr.start(1000); recording = true; recT0 = Date.now();
   $('#pRec').classList.add('on'); $('#recTimer').hidden = false;
   recI = setInterval(() => { const s = Math.floor((Date.now() - recT0) / 1000); $('#recTimer').textContent = '● ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 500);
   restart(); play();
 }
 function stopRec(){
-  if (!recording) return; recording = false; clearInterval(recI);
-  try { mr.stop(); } catch {} $('#pRec').classList.remove('on'); $('#recTimer').hidden = true; pause();
+  if (!recording) return; recording = false; clearInterval(recI); clearTimeout(endT);
+  const m = mr; let done = false;
+  const fin = () => { if (done) return; done = true; finishRec(); };
+  m.onstop = fin;
+  try { m.requestData(); } catch {}
+  try { m.stop(); } catch { fin(); }
+  setTimeout(fin, 2500);
+  $('#pRec').classList.remove('on'); $('#recTimer').hidden = true; pause();
 }
+function finishRec(){
+  recBlob = new Blob(chunks, { type: (mr && mr.mimeType) || 'video/' + recExt });
+  if (!recBlob.size) { toast('A gravação saiu vazia. Tente de novo.', 4000); return; }
+  recId = Date.now(); dbPut({ id: recId, blob: recBlob, ext: recExt, at: recId });
+  openRec(recBlob);
+  if (stopAfter) { stopCam(); stopAfter = false; }
+}
+
 $('#pSave').onclick = e => { e.stopPropagation();
   if (recording) return stopRec();
   if (recBlob) return openRec(recBlob);
