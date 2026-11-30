@@ -88,7 +88,7 @@ function applySettings(){
   $$('#sheet .seg').forEach(g => $$('button', g)); 
   $$('#sheet .seg').forEach(g => [...g.children].forEach(b => b.classList.toggle('on', b.dataset.v === S[g.dataset.k])));
   $('#rSpeed').value = S.speed; $('#oSpeed').textContent = FMT.speed(S.speed);
-  $('#pRec').hidden = !S.camera;
+  $('#pRec').hidden = !S.camera; $('#pSave').hidden = !S.camera;
   saveSettings(); layout();
 }
 $$('#sheet input[type=range]').forEach(i => i.oninput = () => { S[i.dataset.k] = +i.value; applySettings(); });
@@ -139,7 +139,7 @@ function tick(t){
   if (!playing) return;
   const dt = Math.min(0.1, (t - last) / 1000); last = t;
   pos += S.speed * dt;
-  if (pos >= maxPos) { pos = maxPos; paint(); pause(); toast('Fim do roteiro'); return; }
+  if (pos >= maxPos) { pos = maxPos; paint(); pause(); toast('Fim do roteiro'); if (recording) stopRec(); return; }
   paint(); raf = requestAnimationFrame(tick);
 }
 function play(){
@@ -256,6 +256,10 @@ function stopRec(){
   if (!recording) return; recording = false; clearInterval(recI);
   try { mr.stop(); } catch {} $('#pRec').classList.remove('on'); $('#recTimer').hidden = true; pause();
 }
+$('#pSave').onclick = e => { e.stopPropagation();
+  if (recording) return stopRec();
+  if (recBlob) return openRec(recBlob);
+  toast('Nenhuma gravação para salvar. Toque em ● para gravar.', 3500); };
 $('#pRec').onclick = e => { e.stopPropagation(); recording ? stopRec() : startRec(); };
 const fname = () => 'teleprompter-' + new Date(recId || Date.now()).toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.' + recExt;
 function openRec(blob){

@@ -84,3 +84,5 @@ input[type=range]{width:100%;accent-color:var(--lime);height:28px}
 .rcard .rb{display:flex;justify-content:space-between;margin-top:8px}.rcard .btn{padding:8px 14px;font-size:14px}.rcard{cursor:default}
 .recmsg{background:var(--navy2);border-left:4px solid var(--lime);padding:12px;border-radius:10px;font-size:15px;line-height:1.4;margin:0 0 12px}
 #rec{z-index:60}
+.chip.save-btn{background:var(--lime);color:var(--navy);font-size:16px}
+.pbottom .row{flex-wrap:wrap}
