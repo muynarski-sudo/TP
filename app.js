@@ -245,6 +245,7 @@ function startRec(){
   const mime = pickMime(); chunks = [];
   try { mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6e6 } : undefined); } catch { return toast('Falha ao iniciar a gravação.'); }
   recExt = (mr.mimeType || mime).includes('mp4') ? 'mp4' : 'webm';
+  mr.onerror = ev => toast('Erro na gravação: ' + ((ev.error && ev.error.name) || 'desconhecido'), 5000);
   mr.ondataavailable = e => e.data && e.data.size && chunks.push(e.data);
   mr.start(1000); recording = true; recT0 = Date.now();
   $('#pRec').classList.add('on'); $('#recTimer').hidden = false;

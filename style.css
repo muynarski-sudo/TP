@@ -86,3 +86,4 @@ input[type=range]{width:100%;accent-color:var(--lime);height:28px}
 #rec{z-index:60}
 .chip.save-btn{background:var(--lime);color:var(--navy);font-size:16px}
 .pbottom .row{flex-wrap:wrap}
+.ver{font-size:12px;color:var(--mut);font-weight:400}
